@@ -14,19 +14,19 @@
 		"url": "https://github.com/diverstage/emdash-plugin-seo-toolkit/security"
 	},
 	"repo": "https://github.com/diverstage/emdash-plugin-seo-toolkit",
-	"description": "All-in-one SEO analyzer, site-wide auditor, JSON-LD structured data generator, publish quality gate, and MCP tools for EmDash.",
+	"description": "All-in-one SEO analyzer, site-wide check, unified JSON-LD, publish gate & MCP tools for EmDash (EN / 日本語対応).",
 	"keywords": [
 		"seo",
 		"audit",
 		"json-ld",
 		"structured-data",
-		"readability"
+		"japanese"
 	],
 	"sections": {
-		"description": "SEO Toolkit is a least-privilege, sandboxed SEO plugin for EmDash CMS with native English and Japanese (CJK) support.\n\n- **Site-wide SEO Check**: Score all SEO-enabled collections, inspect exact deduction reasons per entry, and catch missing meta descriptions, duplicate titles, thin content, and missing image alt text.\n- **Editor SEO Analyzer**: Real-time score, focus keyword checks, per-entry Schema.org type selector, and smart title/description suggestions.\n- **Unified JSON-LD & Social Meta**: Automatically outputs a single deduplicated Schema.org `@graph` (Organization/Person, WebSite, BreadcrumbList, Article/BlogPosting, FAQPage) plus Twitter/X cards and customizable social title templates.\n- **Optional Pre-Publish Quality Gate**: Block publishing entries below your minimum score or without a meta description.\n- **AI-Ready MCP Tools**: Includes `analyzeContentSeo`, `runSiteSeoAudit`, `getSeoAuditReport`, and `suggestSeoMetadata`.",
-		"installation": "Install directly from the EmDash admin Plugins Manager, then open **SEO Toolkit** in the sidebar and click **Run SEO Check**.\n\nNo external network access or template edits are required.",
-		"faq": "**Does it modify my HTML `<title>` tag?**\nNo. Browser `<title>` tags are managed by EmDash core Site Settings and each entry's SEO panel. SEO Toolkit manages `og:title`, `twitter:title`, unified JSON-LD, and SEO diagnostics.\n\n**Does it send data to external servers?**\nNo. `allowedHosts` is empty — all analysis runs locally inside the EmDash sandbox.",
-		"changelog": "### 0.1.0\n- Initial public release with site-wide SEO checks, editor SEO Analyzer panel, unified JSON-LD `@graph`, bilingual EN/JA UI, optional pre-publish gate, and 4 MCP tools."
+		"description": "## Overview (English)\n\nSEO Toolkit is a least-privilege, sandboxed SEO plugin for EmDash CMS with native English and Japanese (CJK) support.\n\n- **Site-wide SEO Check**: Score SEO-enabled collections, inspect exact deduction reasons per page, and detect missing meta descriptions, duplicate titles, thin content, and missing image alt text.\n- **Editor SEO Analyzer**: Real-time score, focus keyword checks, per-entry Schema.org type selector, and title/description suggestions.\n- **Unified JSON-LD & Social Meta**: Outputs a single deduplicated Schema.org `@graph` (Organization/Person, WebSite, BreadcrumbList, Article/BlogPosting, FAQPage), Twitter/X cards, and customizable social title templates.\n- **Optional Pre-Publish Quality Gate**: Block publishing entries below your minimum score or without a meta description.\n- **AI-Ready MCP Tools**: `analyzeContentSeo`, `runSiteSeoAudit`, `getSeoAuditReport`, and `suggestSeoMetadata`.\n\n---\n\n## 概要（日本語）\n\nEmDash CMS 向けのオールインワン SEO プラグインです。外部通信なし・最小権限で安全に動作し、日本語記事の文字数判定と日本語管理画面に完全対応しています。\n\n- **サイト全体 SEO 診断**: SEO 有効なコレクションを一括診断し、記事ごとの減点理由・メタ説明未設定・重複タイトル・画像 alt 漏れを一覧＆詳細表示。\n- **記事編集画面 SEO Analyzer**: リアルタイムスコア、フォーカスキーワード分析、Schema.org タイプ選択、おすすめタイトル／説明文提案。\n- **統合 JSON-LD & SNS メタ**: デザイン編集不要で 1 つの統合 JSON-LD（組織・WebSite・パンくず・記事・FAQPage）と X/Twitter カード・SNS タイトル形式を自動出力。\n- **公開前品質ゲート（任意）**: 最低スコア未満やメタ説明未設定の記事の公開をブロック可能。\n- **MCP ツール対応**: AI エージェントから SEO 診断やメタ提案を実行可能。",
+		"installation": "## Installation (English)\n\nInstall directly from the EmDash admin **Plugins Manager**, open **SEO Toolkit** in the sidebar, and click **Run SEO Check**. No external network access or template edits are required.\n\n---\n\n## インストール方法（日本語）\n\nEmDash 管理画面の **プラグイン** からインストールして有効化し、サイドバーの **SEO Toolkit** を開いて **「SEO 診断を実行」** をクリックするだけで利用できます。外部サービス連携やテーマ編集は不要です。",
+		"faq": "## FAQ (English)\n\n**Does it modify my HTML `<title>` tag?**\nNo. Browser `<title>` tags are managed by EmDash core Site Settings and each entry's SEO panel. SEO Toolkit manages `og:title`, `twitter:title`, unified JSON-LD, and SEO checks.\n\n**Does it send data to external servers?**\nNo. `allowedHosts` is empty — all analysis runs locally inside the EmDash sandbox.\n\n---\n\n## よくある質問（日本語）\n\n**Q. ブラウザタブの `<title>` も変更されますか？**\nいいえ。ブラウザタブや検索結果の `<title>` は EmDash 本体の「設定」や各記事の「SEO」欄で管理されます。SEO Toolkit は SNS タイトル（`og:title` / `twitter:title`）、統合 JSON-LD、SEO 診断を担当します。\n\n**Q. 外部サーバーへ記事データが送信されますか？**\nいいえ。外部通信権限は一切要求せず、すべて EmDash のサンドボックス内で完結します。",
+		"changelog": "### 0.1.1\n- Added bilingual English & Japanese registry documentation.\n- レジストリ詳細ページを英語・日本語併記に対応。\n\n### 0.1.0\n- Initial public release with site-wide SEO checks, editor SEO Analyzer panel, unified JSON-LD, bilingual EN/JA UI, optional pre-publish gate, and 4 MCP tools."
 	},
 	"release": {
 		"requires": {

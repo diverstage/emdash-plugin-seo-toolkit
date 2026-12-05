@@ -1,5 +1,5 @@
 import type { SandboxedPlugin } from "emdash/plugin";
-import * as z from "zod/v4-mini";
+import { z } from "zod";
 import { analyzeEntrySeo, extractBodyFromEntry, suggestSeoMetadata } from "./analyzer.js";
 import { detectUiLang, t } from "./i18n.js";
 import {
@@ -117,17 +117,17 @@ function parseEditorPanelInteraction(input: unknown): EditorPanelInteraction | n
 const analyzeContentInput = z.object({
 	collection: z.string(),
 	id: z.string(),
-	focusKeyword: z.optional(z.string()),
+	focusKeyword: z.string().optional(),
 });
 
 const runAuditInput = z.object({
-	collections: z.optional(z.array(z.string())),
+	collections: z.array(z.string()).optional(),
 });
 
 const getReportInput = z.object({
-	grade: z.optional(z.enum(["all", "good", "needs-work", "poor"])),
-	collection: z.optional(z.string()),
-	limit: z.optional(z.number()),
+	grade: z.enum(["all", "good", "needs-work", "poor"]).optional(),
+	collection: z.string().optional(),
+	limit: z.number().optional(),
 });
 
 const suggestInput = z.object({
