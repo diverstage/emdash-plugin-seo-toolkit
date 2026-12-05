@@ -1,0 +1,103 @@
+export type UiLang = "ja" | "en";
+
+export function detectUiLang(locale?: string | null): UiLang {
+	if (locale && locale.toLowerCase().startsWith("ja")) {
+		return "ja";
+	}
+	return "en";
+}
+
+const MESSAGES = {
+	en: {
+		auditTitle: "Site-wide SEO Check",
+		auditSubtitle: "Check SEO-enabled collections for meta tags, headings, alt text, duplicate titles, and content depth.",
+		runAudit: "Run SEO Check",
+		auditComplete: "Site SEO check completed.",
+		avgScore: "Average SEO Score",
+		totalEntries: "Checked Pages",
+		missingDesc: "Missing Meta Description",
+		duplicateTitles: "Duplicate Titles",
+		healthMeter: "Overall Site SEO Health",
+		filterAll: "All",
+		filterNeedsWork: "Needs Work",
+		filterPoor: "Poor (<50)",
+		colTitle: "Title",
+		colCollection: "Collection",
+		colScore: "Score",
+		colGrade: "Grade",
+		colIssues: "Reasons for Deduction",
+		colAction: "Details",
+		inspectBtn: "Details",
+		editLink: "Open Editor",
+		emptyAuditTitle: "No SEO check results yet",
+		emptyAuditDesc: "Run an SEO check to score all SEO-enabled collections and see exact reasons for every deduction.",
+		schemaTitle: "Structured Data (JSON-LD) & Social Meta",
+		schemaSubtitle: "Automatically output structured data (JSON-LD) for search engines and Twitter/X cards without editing your site design.",
+		settingsTitle: "SEO Toolkit Settings",
+		settingsSubtitle: "Configure target collections, dynamic title templates, scoring thresholds, and optional pre-publish quality gates.",
+		save: "Save Settings",
+		saved: "Settings saved.",
+		panelScore: "SEO Score",
+		panelKeywordLabel: "Focus Keyword",
+		panelSchemaLabel: "Schema.org Type",
+		panelFaqToggle: "Enable FAQPage JSON-LD auto-detection",
+		panelSaveMeta: "Save & Re-check",
+		panelMetaSaved: "SEO preferences saved and re-checked.",
+		panelSuggestionsHeader: "Suggested SEO Metadata",
+		panelChecksHeader: "Check Results",
+		widgetOpenAudit: "Open SEO Check",
+		widgetNoData: "Run your first SEO check to see site health metrics.",
+		gradeGood: "Good",
+		gradeNeedsWork: "Needs Work",
+		gradePoor: "Poor",
+	},
+	ja: {
+		auditTitle: "サイト全体 SEO 診断",
+		auditSubtitle: "SEO が有効なコレクションを対象に、メタタグ・見出し・画像alt・重複タイトル・文字量を一括チェックします。",
+		runAudit: "SEO 診断を実行",
+		auditComplete: "サイト全体の SEO 診断が完了しました。",
+		avgScore: "平均 SEO スコア",
+		totalEntries: "診断済みページ数",
+		missingDesc: "メタ説明未設定",
+		duplicateTitles: "重複タイトル",
+		healthMeter: "サイト全体の SEO 健全性",
+		filterAll: "すべて",
+		filterNeedsWork: "要改善",
+		filterPoor: "低スコア (<50)",
+		colTitle: "タイトル",
+		colCollection: "コレクション",
+		colScore: "スコア",
+		colGrade: "評価",
+		colIssues: "減点理由",
+		colAction: "詳細",
+		inspectBtn: "詳細を見る",
+		editLink: "編集画面を開く",
+		emptyAuditTitle: "まだ SEO 診断結果がありません",
+		emptyAuditDesc: "「SEO 診断を実行」を押すと、SEO が有効なコレクションを自動チェックし、減点理由を一覧表示します。",
+		schemaTitle: "構造化データ (JSON-LD) & SNS メタ設定",
+		schemaSubtitle: "サイトのデザインを編集せず、検索エンジン向けの構造化データ（JSON-LD）と X (Twitter) カードを自動出力します。",
+		settingsTitle: "SEO Toolkit 設定",
+		settingsSubtitle: "診断対象コレクション、動的タイトルテンプレート、スコア基準、公開前チェックを設定します。",
+		save: "設定を保存",
+		saved: "設定を保存しました。",
+		panelScore: "SEO スコア",
+		panelKeywordLabel: "フォーカスキーワード",
+		panelSchemaLabel: "Schema.org タイプ",
+		panelFaqToggle: "FAQPage JSON-LD の自動検出を有効にする",
+		panelSaveMeta: "保存して再診断",
+		panelMetaSaved: "SEO 設定を保存し再診断しました。",
+		panelSuggestionsHeader: "おすすめ SEO メタデータ案",
+		panelChecksHeader: "診断チェック項目",
+		widgetOpenAudit: "SEO 診断を開く",
+		widgetNoData: "最初の SEO 診断を実行するとサイト健全性が表示されます。",
+		gradeGood: "良好",
+		gradeNeedsWork: "要改善",
+		gradePoor: "要対応",
+	},
+} as const;
+
+export type MessageKey = keyof (typeof MESSAGES)["en"];
+
+export function t(lang: UiLang, key: MessageKey): string {
+	return MESSAGES[lang][key];
+}
