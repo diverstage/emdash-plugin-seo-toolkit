@@ -930,16 +930,30 @@ export async function renderGuidePage(
 		{
 			type: "section",
 			text: isJa
-				? "不具合の報告・機能のご要望は GitHub Issues からお気軽にお寄せください。"
-				: "Found a bug or have a feature request? Let us know on GitHub Issues.",
-			accessory: {
-				type: "link",
-				label: isJa ? "フィードバックを送る (GitHub)" : "Send Feedback (GitHub)",
-				target: {
-					kind: "external",
-					url: "https://github.com/diverstage/emdash-plugin-seo-toolkit/issues",
+				? "詳しい機能紹介や不具合報告・ご要望は、公式サイトおよび GitHub Issues をご覧ください。"
+				: "Visit the official page for documentation, or open a GitHub issue for bugs and feature requests.",
+		},
+		{
+			type: "actions",
+			elements: [
+				{
+					type: "link",
+					label: isJa ? "公式サイト (LP) を開く" : "Official Website",
+					target: {
+						kind: "external",
+						url: "https://www.diverstage.biz/seo-toolkit/",
+					},
+					appearance: "primary",
 				},
-			},
+				{
+					type: "link",
+					label: isJa ? "フィードバックを送る (GitHub)" : "Send Feedback (GitHub)",
+					target: {
+						kind: "external",
+						url: "https://github.com/diverstage/emdash-plugin-seo-toolkit/issues",
+					},
+				},
+			],
 		},
 	];
 

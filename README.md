@@ -4,6 +4,9 @@ An all-in-one, **sandboxed** SEO plugin for [EmDash CMS](https://emdashcms.com) 
 
 EmDash CMS 向けのオールインワン SEO プラグインです。**外部通信ゼロ・最小権限** で安全に動作し、**日本語記事の文字数判定** と **日本語／英語の管理画面自動切替** に完全対応しています。
 
+- **Official Website / 公式サイト（LP）**: https://www.diverstage.biz/seo-toolkit/
+- **EmDash Registry**: https://plugins.emdashcms.com/plugins/@diverstage.bsky.social/seo-toolkit
+
 ---
 
 ## Features (English)
