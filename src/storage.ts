@@ -1,16 +1,23 @@
 import type { PluginContext } from "emdash/plugin";
+import { analyzeEntryAio, extractAioIssueTags } from "./aio.js";
 import { analyzeEntrySeo, extractIssueTags, resolveEntryTitle } from "./analyzer.js";
 import type {
+	AioSettings,
 	EntrySeoMetaRecord,
 	SchemaSettings,
 	SeoSettings,
 	SiteAuditSummary,
 	StoredAuditRecord,
 } from "./types.js";
-import { DEFAULT_SCHEMA_SETTINGS, DEFAULT_SEO_SETTINGS } from "./types.js";
+import {
+	DEFAULT_AIO_SETTINGS,
+	DEFAULT_SCHEMA_SETTINGS,
+	DEFAULT_SEO_SETTINGS,
+} from "./types.js";
 
 const SETTINGS_KEY = "seo_settings";
 const SCHEMA_SETTINGS_KEY = "schema_settings";
+const AIO_SETTINGS_KEY = "aio_settings";
 const SUMMARY_KV_KEY = "cache:site_audit_summary";
 
 export function auditRecordId(collection: string, entryId: string): string {
@@ -54,6 +61,25 @@ export async function saveSchemaSettings(
 	return merged;
 }
 
+export async function getAioSettings(ctx: PluginContext): Promise<AioSettings> {
+	const stored = await ctx.settings.get<Partial<AioSettings>>(AIO_SETTINGS_KEY);
+	return {
+		...DEFAULT_AIO_SETTINGS,
+		...(stored ?? {}),
+		authorSameAs: Array.isArray(stored?.authorSameAs) ? stored.authorSameAs : [],
+	};
+}
+
+export async function saveAioSettings(
+	ctx: PluginContext,
+	next: Partial<AioSettings>,
+): Promise<AioSettings> {
+	const current = await getAioSettings(ctx);
+	const merged: AioSettings = { ...current, ...next };
+	await ctx.settings.set(AIO_SETTINGS_KEY, merged);
+	return merged;
+}
+
 export async function getEntrySeoMeta(
 	ctx: PluginContext,
 	collection: string,
@@ -73,6 +99,7 @@ export async function saveEntrySeoMeta(
 	const full: EntrySeoMetaRecord = {
 		...record,
 		focusKeyword: record.focusKeyword.trim(),
+		aboutTopic: record.aboutTopic !== undefined ? record.aboutTopic.trim() : undefined,
 		updatedAt: new Date().toISOString(),
 	};
 	if (col) {
@@ -95,25 +122,30 @@ export async function auditSingleEntry(
 	if (!entry) return null;
 
 	const settings = await getSeoSettings(ctx);
+	const aioSettings = await getAioSettings(ctx);
+	const schemaSettings = await getSchemaSettings(ctx);
 	const schema = ctx.schema ? await ctx.schema.getCollection(collection) : null;
 	const meta = await getEntrySeoMeta(ctx, collection, entryId);
 
-	const analysis = analyzeEntrySeo(
-		{
-			id: entry.id,
-			collection,
-			slug: entry.slug,
-			status: entry.status,
-			locale: entry.locale,
-			data: entry.data,
-			seo: entry.seo,
-			titleField: schema?.titleField ?? null,
-			focusKeyword: meta?.focusKeyword ?? "",
-			siteName: ctx.site.name,
-		},
-		settings,
-	);
+	const analyzable = {
+		id: entry.id,
+		collection,
+		slug: entry.slug,
+		status: entry.status,
+		locale: entry.locale,
+		data: entry.data,
+		seo: entry.seo,
+		titleField: schema?.titleField ?? null,
+		focusKeyword: meta?.focusKeyword ?? "",
+		aboutTopic: meta?.aboutTopic ?? "",
+		publishedAt: entry.publishedAt ?? null,
+		updatedAt: entry.updatedAt ?? null,
+		siteName: ctx.site.name,
+	};
+	const analysis = analyzeEntrySeo(analyzable, settings);
 	const tags = extractIssueTags(analysis);
+	const aioAnalysis = analyzeEntryAio(analyzable, settings, aioSettings, schemaSettings);
+	const aioTags = extractAioIssueTags(aioAnalysis);
 
 	const record: StoredAuditRecord = {
 		collection,
@@ -131,6 +163,10 @@ export async function auditSingleEntry(
 		duplicateTitle: false,
 		issueTagsEn: tags.en,
 		issueTagsJa: tags.ja,
+		aioScore: aioAnalysis.score,
+		aioGrade: aioAnalysis.grade,
+		aioIssueTagsEn: aioTags.en,
+		aioIssueTagsJa: aioTags.ja,
 		focusKeyword: analysis.focusKeyword,
 		updatedAt: new Date().toISOString(),
 	};
@@ -165,6 +201,7 @@ export async function runFullSiteAudit(
 			totalEntries: 0,
 			auditedAt: new Date().toISOString(),
 			averageScore: 0,
+			averageAioScore: 0,
 			goodCount: 0,
 			needsWorkCount: 0,
 			poorCount: 0,
@@ -176,6 +213,8 @@ export async function runFullSiteAudit(
 	}
 
 	const settings = await getSeoSettings(ctx);
+	const aioSettings = await getAioSettings(ctx);
+	const schemaSettings = await getSchemaSettings(ctx);
 	const allCollections = await ctx.schema.listCollections();
 	const explicitTargets =
 		targetCollections && targetCollections.length > 0
@@ -216,22 +255,25 @@ export async function runFullSiteAudit(
 			const page = await ctx.content.list(col.slug, { limit: 100, cursor });
 			for (const entry of page.items) {
 				const meta = await getEntrySeoMeta(ctx, col.slug, entry.id);
-				const analysis = analyzeEntrySeo(
-					{
-						id: entry.id,
-						collection: col.slug,
-						slug: entry.slug,
-						status: entry.status,
-						locale: entry.locale,
-						data: entry.data,
-						seo: entry.seo,
-						titleField: col.titleField,
-						focusKeyword: meta?.focusKeyword ?? "",
-						siteName: ctx.site.name,
-					},
-					settings,
-				);
+				const analyzable = {
+					id: entry.id,
+					collection: col.slug,
+					slug: entry.slug,
+					status: entry.status,
+					locale: entry.locale,
+					data: entry.data,
+					seo: entry.seo,
+					titleField: col.titleField,
+					focusKeyword: meta?.focusKeyword ?? "",
+					aboutTopic: meta?.aboutTopic ?? "",
+					publishedAt: entry.publishedAt ?? null,
+					updatedAt: entry.updatedAt ?? null,
+					siteName: ctx.site.name,
+				};
+				const analysis = analyzeEntrySeo(analyzable, settings);
 				const tags = extractIssueTags(analysis);
+				const aioAnalysis = analyzeEntryAio(analyzable, settings, aioSettings, schemaSettings);
+				const aioTags = extractAioIssueTags(aioAnalysis);
 
 				const title =
 					analysis.effectiveTitle ||
@@ -264,6 +306,10 @@ export async function runFullSiteAudit(
 					duplicateTitle: false,
 					issueTagsEn: tags.en,
 					issueTagsJa: tags.ja,
+					aioScore: aioAnalysis.score,
+					aioGrade: aioAnalysis.grade,
+					aioIssueTagsEn: aioTags.en,
+					aioIssueTagsJa: aioTags.ja,
 					focusKeyword: analysis.focusKeyword,
 					updatedAt: new Date().toISOString(),
 				});
@@ -275,6 +321,7 @@ export async function runFullSiteAudit(
 	}
 
 	let scoreSum = 0;
+	let aioScoreSum = 0;
 	let goodCount = 0;
 	let needsWorkCount = 0;
 	let poorCount = 0;
@@ -292,6 +339,7 @@ export async function runFullSiteAudit(
 		if (rec.missingAltCount > 0) missingAltEntriesCount += 1;
 
 		scoreSum += rec.score;
+		aioScoreSum += rec.aioScore ?? 0;
 		if (rec.grade === "good") goodCount += 1;
 		else if (rec.grade === "needs-work") needsWorkCount += 1;
 		else poorCount += 1;
@@ -310,6 +358,7 @@ export async function runFullSiteAudit(
 		totalEntries: draftRecords.length,
 		auditedAt: new Date().toISOString(),
 		averageScore: draftRecords.length > 0 ? Math.round(scoreSum / draftRecords.length) : 0,
+		averageAioScore: draftRecords.length > 0 ? Math.round(aioScoreSum / draftRecords.length) : 0,
 		goodCount,
 		needsWorkCount,
 		poorCount,

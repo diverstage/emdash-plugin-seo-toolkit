@@ -1,15 +1,18 @@
-import type { SandboxedPlugin } from "emdash/plugin";
+import { pluginResponse, type SandboxedPlugin } from "emdash/plugin";
 import { z } from "zod";
+import { analyzeEntryAio, entryToCleanMarkdown, extractAioIssueTags } from "./aio.js";
 import { analyzeEntrySeo, extractBodyFromEntry, suggestSeoMetadata } from "./analyzer.js";
 import { detectUiLang, t } from "./i18n.js";
 import {
 	auditSingleEntry,
 	deleteAuditRecord,
+	getAioSettings,
 	getCachedSummary,
 	getEntrySeoMeta,
 	getSchemaSettings,
 	getSeoSettings,
 	runFullSiteAudit,
+	saveAioSettings,
 	saveEntrySeoMeta,
 	saveSchemaSettings,
 	saveSeoSettings,
@@ -23,11 +26,14 @@ import type {
 	TwitterCardType,
 } from "./types.js";
 import {
+	DEFAULT_AIO_SETTINGS,
 	DEFAULT_SCHEMA_SETTINGS,
 	DEFAULT_SEO_SETTINGS,
 	TITLE_PRESET_TEMPLATES,
 } from "./types.js";
 import {
+	buildSiteLlmsTxt,
+	renderAioPage,
 	renderAuditPage,
 	renderDashboardWidget,
 	renderEditorSeoPanel,
@@ -135,6 +141,36 @@ const suggestInput = z.object({
 	id: z.string(),
 });
 
+const analyzeAioInput = z.object({
+	collection: z.string(),
+	id: z.string(),
+	aboutTopic: z.string().optional(),
+});
+
+const llmsPreviewInput = z.object({
+	maxEntries: z.number().optional(),
+	collection: z.string().optional(),
+	id: z.string().optional(),
+});
+
+function readQueryParam(
+	input: unknown,
+	requestUrl: string,
+	key: string,
+): string {
+	if (isObj(input)) {
+		const val = input[key];
+		if (typeof val === "string") return val.trim();
+		if (Array.isArray(val) && typeof val[0] === "string") return val[0].trim();
+	}
+	try {
+		const url = new URL(requestUrl, "http://localhost");
+		return (url.searchParams.get(key) ?? "").trim();
+	} catch {
+		return "";
+	}
+}
+
 function toNumber(val: unknown, fallback: number, min: number, max: number): number {
 	const num = typeof val === "number" ? val : Number(val);
 	if (!Number.isFinite(num)) return fallback;
@@ -153,6 +189,9 @@ const plugin: SandboxedPlugin = {
 			}
 			if ((await ctx.settings.get("schema_settings")) === null) {
 				await ctx.settings.set("schema_settings", DEFAULT_SCHEMA_SETTINGS);
+			}
+			if ((await ctx.settings.get("aio_settings")) === null) {
+				await ctx.settings.set("aio_settings", DEFAULT_AIO_SETTINGS);
 			}
 		},
 
@@ -263,11 +302,14 @@ const plugin: SandboxedPlugin = {
 		},
 
 		"page:metadata": async (event, ctx) => {
-			const [schemaSettings, seoSettings] = await Promise.all([
+			const [schemaSettings, seoSettings, aioSettings] = await Promise.all([
 				getSchemaSettings(ctx),
 				getSeoSettings(ctx),
+				getAioSettings(ctx),
 			]);
 			let entrySchemaType: ContentSchemaType | undefined;
+			let entryAboutTopic: string | undefined;
+			let focusKeyword: string | undefined;
 			let faqItems: Array<{ question: string; answer: string }> | undefined;
 			let wordCount: number | undefined;
 
@@ -275,6 +317,8 @@ const plugin: SandboxedPlugin = {
 				const { collection, id } = event.page.content;
 				const meta = await getEntrySeoMeta(ctx, collection, id);
 				entrySchemaType = meta?.schemaType;
+				entryAboutTopic = meta?.aboutTopic;
+				focusKeyword = meta?.focusKeyword;
 
 				if (ctx.content) {
 					try {
@@ -308,10 +352,13 @@ const plugin: SandboxedPlugin = {
 			const contributions = buildPageMetadataContributions({
 				page: event.page,
 				schemaSettings,
+				aioSettings,
 				siteName: ctx.site.name,
 				siteUrl: ctx.url("/"),
 				titleTemplate: seoSettings.titleTemplate,
 				entrySchemaType,
+				entryAboutTopic,
+				focusKeyword,
 				faqItems,
 				wordCount,
 			});
@@ -333,8 +380,27 @@ const plugin: SandboxedPlugin = {
 				}
 
 				const interaction = parseAdminInteraction(routeCtx.input);
-				if (!interaction) {
+				const ACTIVE_TAB_KEY = "ui:active_tab";
+				const saveActiveTab = async (
+					tab: "audit" | "aio" | "schema" | "settings" | "guide",
+				): Promise<void> => {
+					try {
+						await ctx.kv.set(ACTIVE_TAB_KEY, tab);
+					} catch {
+						// ignore KV write errors
+					}
+				};
+				const renderByTab = async (tab: string) => {
+					if (tab === "aio") return await renderAioPage(ctx, locale);
+					if (tab === "schema") return await renderSchemaPage(ctx, locale);
+					if (tab === "settings") return await renderSettingsPage(ctx, locale);
+					if (tab === "guide") return await renderGuidePage(ctx, locale);
 					return await renderAuditPage(ctx, locale);
+				};
+
+				if (!interaction) {
+					const savedTab = await ctx.kv.get<string>(ACTIVE_TAB_KEY);
+					return await renderByTab(savedTab ?? "audit");
 				}
 
 				if (interaction.type === "widget_load") {
@@ -342,26 +408,45 @@ const plugin: SandboxedPlugin = {
 				}
 
 				if (interaction.type === "page_load") {
+					if (interaction.page === "/aio") {
+						await saveActiveTab("aio");
+						return await renderAioPage(ctx, locale);
+					}
 					if (interaction.page === "/schema") {
+						await saveActiveTab("schema");
 						return await renderSchemaPage(ctx, locale);
 					}
 					if (interaction.page === "/settings") {
+						await saveActiveTab("settings");
 						return await renderSettingsPage(ctx, locale);
 					}
-					return await renderAuditPage(ctx, locale);
+					if (interaction.page === "/guide") {
+						await saveActiveTab("guide");
+						return await renderGuidePage(ctx, locale);
+					}
+					const savedTab = await ctx.kv.get<string>(ACTIVE_TAB_KEY);
+					return await renderByTab(savedTab ?? "audit");
 				}
 
 				if (interaction.type === "block_action") {
 					if (interaction.action_id === "nav_audit") {
+						await saveActiveTab("audit");
 						return await renderAuditPage(ctx, locale, "all");
 					}
+					if (interaction.action_id === "nav_aio") {
+						await saveActiveTab("aio");
+						return await renderAioPage(ctx, locale);
+					}
 					if (interaction.action_id === "nav_schema") {
+						await saveActiveTab("schema");
 						return await renderSchemaPage(ctx, locale);
 					}
 					if (interaction.action_id === "nav_settings") {
+						await saveActiveTab("settings");
 						return await renderSettingsPage(ctx, locale);
 					}
 					if (interaction.action_id === "nav_guide") {
+						await saveActiveTab("guide");
 						return await renderGuidePage(ctx, locale);
 					}
 					if (
@@ -428,6 +513,40 @@ const plugin: SandboxedPlugin = {
 
 				if (interaction.type === "form_submit") {
 					const v = interaction.values;
+
+					if (interaction.action_id === "save_aio_settings") {
+						const authorSameAsRaw = toStringVal(v.authorSameAs);
+						const authorSameAs = authorSameAsRaw
+							? authorSameAsRaw
+									.split(",")
+									.map((s) => s.trim())
+									.filter((s) => /^https?:\/\//i.test(s))
+							: [];
+						const nlwebRaw = toStringVal(v.nlwebUrl);
+						const nlwebUrl = /^https?:\/\//i.test(nlwebRaw) ? nlwebRaw : "";
+
+						await saveAioSettings(ctx, {
+							enableLlmsTxt: v.enableLlmsTxt === true,
+							enableMarkdownEndpoint: v.enableMarkdownEndpoint === true,
+							llmsSiteSummary: toStringVal(v.llmsSiteSummary),
+							llmsMaxEntries: toNumber(v.llmsMaxEntries, DEFAULT_AIO_SETTINGS.llmsMaxEntries, 5, 200),
+							enableSpeakable: v.enableSpeakable === true,
+							speakableSelectors: toStringVal(
+								v.speakableSelectors,
+								DEFAULT_AIO_SETTINGS.speakableSelectors,
+							),
+							nlwebUrl,
+							authorName: toStringVal(v.authorName),
+							authorUrl: toStringVal(v.authorUrl),
+							authorJobTitle: toStringVal(v.authorJobTitle),
+							authorSameAs,
+						});
+
+						return await renderAioPage(ctx, locale, {
+							type: "success",
+							message: t(lang, "saved"),
+						});
+					}
 
 					if (interaction.action_id === "save_schema_settings") {
 						const sameAsRaw = toStringVal(v.sameAs);
@@ -584,6 +703,7 @@ const plugin: SandboxedPlugin = {
 						collection: entryRef.collection,
 						entryId: entryRef.id,
 						focusKeyword: toStringVal(v.focusKeyword),
+						aboutTopic: toStringVal(v.aboutTopic),
 						schemaType,
 						enableFaq: v.enableFaq === true,
 					});
@@ -619,27 +739,34 @@ const plugin: SandboxedPlugin = {
 					return { ok: false, error: "NOT_FOUND" };
 				}
 
-				const settings = await getSeoSettings(ctx);
+				const [settings, aioSettings, schemaSettings] = await Promise.all([
+					getSeoSettings(ctx),
+					getAioSettings(ctx),
+					getSchemaSettings(ctx),
+				]);
 				const schema = ctx.schema ? await ctx.schema.getCollection(collection) : null;
 				const meta = await getEntrySeoMeta(ctx, collection, id);
 
-				const analysis = analyzeEntrySeo(
-					{
-						id: entry.id,
-						collection,
-						slug: entry.slug,
-						status: entry.status,
-						locale: entry.locale,
-						data: entry.data,
-						seo: entry.seo,
-						titleField: schema?.titleField ?? null,
-						focusKeyword: focusKeyword ?? meta?.focusKeyword ?? "",
-						siteName: ctx.site.name,
-					},
-					settings,
-				);
+				const analyzable = {
+					id: entry.id,
+					collection,
+					slug: entry.slug,
+					status: entry.status,
+					locale: entry.locale,
+					data: entry.data,
+					seo: entry.seo,
+					titleField: schema?.titleField ?? null,
+					focusKeyword: focusKeyword ?? meta?.focusKeyword ?? "",
+					aboutTopic: meta?.aboutTopic ?? "",
+					publishedAt: entry.publishedAt ?? null,
+					updatedAt: entry.updatedAt ?? null,
+					siteName: ctx.site.name,
+				};
 
-				return { ok: true, collection, id: entry.id, analysis };
+				const analysis = analyzeEntrySeo(analyzable, settings);
+				const aio = analyzeEntryAio(analyzable, settings, aioSettings, schemaSettings);
+
+				return { ok: true, collection, id: entry.id, analysis, aio };
 			},
 		},
 
@@ -730,27 +857,249 @@ const plugin: SandboxedPlugin = {
 				return { ok: true, collection, id: entry.id, suggestion };
 			},
 		},
+
+		llms: {
+			public: true,
+			methods: ["GET", "HEAD"],
+			request: { body: "none" },
+			response: "raw",
+			cacheControl: "public, max-age=300, stale-while-revalidate=600",
+			handler: async (_routeCtx, ctx) => {
+				const aioSettings = await getAioSettings(ctx);
+				if (!aioSettings.enableLlmsTxt) {
+					return pluginResponse({
+						status: 404,
+						headers: { "Content-Type": "text/plain; charset=utf-8" },
+						body: { kind: "text", value: "llms.txt is disabled.\n" },
+					});
+				}
+				const content = await buildSiteLlmsTxt(ctx);
+				return pluginResponse({
+					status: 200,
+					headers: { "Content-Type": "text/plain; charset=utf-8" },
+					body: { kind: "text", value: content },
+				});
+			},
+		},
+
+		markdown: {
+			public: true,
+			methods: ["GET", "HEAD"],
+			request: { body: "none" },
+			response: "raw",
+			cacheControl: "public, max-age=300, stale-while-revalidate=600",
+			handler: async (routeCtx, ctx) => {
+				const aioSettings = await getAioSettings(ctx);
+				if (!aioSettings.enableMarkdownEndpoint || !ctx.content) {
+					return pluginResponse({
+						status: 404,
+						headers: { "Content-Type": "text/plain; charset=utf-8" },
+						body: { kind: "text", value: "Markdown endpoint is disabled.\n" },
+					});
+				}
+
+				const collection = readQueryParam(routeCtx.input, routeCtx.request.url, "collection");
+				const id = readQueryParam(routeCtx.input, routeCtx.request.url, "id");
+				const slug = readQueryParam(routeCtx.input, routeCtx.request.url, "slug");
+
+				if (!collection || (!id && !slug)) {
+					return pluginResponse({
+						status: 404,
+						headers: { "Content-Type": "text/plain; charset=utf-8" },
+						body: { kind: "text", value: "Specify collection and slug (or id).\n" },
+					});
+				}
+
+				let entry = id ? await ctx.content.get(collection, id) : null;
+				if (!entry && slug) {
+					let cursor: string | undefined;
+					for (let pageIdx = 0; pageIdx < 10; pageIdx += 1) {
+						const page = await ctx.content.list(collection, { limit: 100, cursor });
+						const found = page.items.find((item) => item.slug === slug);
+						if (found) {
+							entry = found;
+							break;
+						}
+						if (!page.hasMore || !page.cursor) break;
+						cursor = page.cursor;
+					}
+				}
+
+				const isNoIndex = entry?.seo?.noIndex === true;
+
+				if (!entry || entry.status !== "published" || isNoIndex) {
+					return pluginResponse({
+						status: 404,
+						headers: { "Content-Type": "text/plain; charset=utf-8" },
+						body: { kind: "text", value: "Entry not found.\n" },
+					});
+				}
+
+				const [schemaSettings, schema, meta] = await Promise.all([
+					getSchemaSettings(ctx),
+					ctx.schema ? ctx.schema.getCollection(collection) : Promise.resolve(null),
+					getEntrySeoMeta(ctx, collection, entry.id),
+				]);
+				const siteUrl = (schemaSettings.entityUrl || ctx.url("/") || "").replace(/\/+$/, "");
+				const md = entryToCleanMarkdown(
+					{
+						id: entry.id,
+						collection,
+						slug: entry.slug,
+						status: entry.status,
+						locale: entry.locale,
+						data: entry.data,
+						seo: entry.seo,
+						titleField: schema?.titleField ?? null,
+						focusKeyword: meta?.focusKeyword ?? "",
+						aboutTopic: meta?.aboutTopic ?? "",
+						publishedAt: entry.publishedAt ?? null,
+						updatedAt: entry.updatedAt ?? null,
+						siteName: ctx.site.name,
+					},
+					siteUrl,
+				);
+
+				return pluginResponse({
+					status: 200,
+					headers: { "Content-Type": "text/markdown; charset=utf-8" },
+					body: { kind: "text", value: md },
+				});
+			},
+		},
+
+		"api/aio/analyze": {
+			permission: "content:read",
+			methods: ["POST"],
+			handler: async (routeCtx, ctx) => {
+				const raw = isObj(routeCtx.input) ? routeCtx.input : null;
+				const collection = raw && typeof raw.collection === "string" ? raw.collection.trim() : "";
+				const id = raw && typeof raw.id === "string" ? raw.id.trim() : "";
+				const aboutTopic = raw && typeof raw.aboutTopic === "string" ? raw.aboutTopic.trim() : undefined;
+				if (!collection || !id) {
+					return { ok: false, error: "INVALID_INPUT" };
+				}
+				if (!ctx.content) {
+					return { ok: false, error: "CONTENT_UNAVAILABLE" };
+				}
+
+				const entry = await ctx.content.get(collection, id);
+				if (!entry) {
+					return { ok: false, error: "NOT_FOUND" };
+				}
+
+				const [settings, aioSettings, schemaSettings, schema, meta] = await Promise.all([
+					getSeoSettings(ctx),
+					getAioSettings(ctx),
+					getSchemaSettings(ctx),
+					ctx.schema ? ctx.schema.getCollection(collection) : Promise.resolve(null),
+					getEntrySeoMeta(ctx, collection, id),
+				]);
+
+				const aio = analyzeEntryAio(
+					{
+						id: entry.id,
+						collection,
+						slug: entry.slug,
+						status: entry.status,
+						locale: entry.locale,
+						data: entry.data,
+						seo: entry.seo,
+						titleField: schema?.titleField ?? null,
+						focusKeyword: meta?.focusKeyword ?? "",
+						aboutTopic: aboutTopic ?? meta?.aboutTopic ?? "",
+						publishedAt: entry.publishedAt ?? null,
+						updatedAt: entry.updatedAt ?? null,
+						siteName: ctx.site.name,
+					},
+					settings,
+					aioSettings,
+					schemaSettings,
+				);
+				const issueTags = extractAioIssueTags(aio);
+
+				return { ok: true, collection, id: entry.id, aio, issueTags };
+			},
+		},
+
+		"api/aio/llms-preview": {
+			permission: "content:read",
+			methods: ["POST", "GET"],
+			handler: async (routeCtx, ctx) => {
+				const raw = isObj(routeCtx.input) ? routeCtx.input : {};
+				const maxEntries =
+					typeof raw.maxEntries === "number" && Number.isFinite(raw.maxEntries)
+						? Math.min(200, Math.max(1, Math.round(raw.maxEntries)))
+						: undefined;
+				const collection = typeof raw.collection === "string" ? raw.collection.trim() : "";
+				const id = typeof raw.id === "string" ? raw.id.trim() : "";
+
+				const [aioSettings, llmsTxt] = await Promise.all([
+					getAioSettings(ctx),
+					buildSiteLlmsTxt(ctx, maxEntries),
+				]);
+
+				let markdown: string | undefined;
+				if (collection && id && ctx.content) {
+					const entry = await ctx.content.get(collection, id);
+					if (entry) {
+						const [schemaSettings, schema, meta] = await Promise.all([
+							getSchemaSettings(ctx),
+							ctx.schema ? ctx.schema.getCollection(collection) : Promise.resolve(null),
+							getEntrySeoMeta(ctx, collection, id),
+						]);
+						const siteUrl = (schemaSettings.entityUrl || ctx.url("/") || "").replace(/\/+$/, "");
+						markdown = entryToCleanMarkdown(
+							{
+								id: entry.id,
+								collection,
+								slug: entry.slug,
+								status: entry.status,
+								locale: entry.locale,
+								data: entry.data,
+								seo: entry.seo,
+								titleField: schema?.titleField ?? null,
+								focusKeyword: meta?.focusKeyword ?? "",
+								aboutTopic: meta?.aboutTopic ?? "",
+								publishedAt: entry.publishedAt ?? null,
+								updatedAt: entry.updatedAt ?? null,
+								siteName: ctx.site.name,
+							},
+							siteUrl,
+						);
+					}
+				}
+
+				return {
+					ok: true,
+					enabled: aioSettings.enableLlmsTxt,
+					markdownEnabled: aioSettings.enableMarkdownEndpoint,
+					llmsTxt,
+					...(markdown !== undefined ? { markdown } : {}),
+				};
+			},
+		},
 	},
 
 	mcp: {
 		tools: {
 			analyzeContentSeo: {
 				description:
-					"Analyze a single EmDash content entry for SEO score, title/description length, headings, image alt text, links, and focus keyword usage.",
+					"Analyze a single EmDash content entry for SEO score, title/description length, headings, image alt text, links, focus keyword usage, and AIO readiness.",
 				route: "api/analyze",
 				input: analyzeContentInput,
 				destructive: false,
 			},
 			runSiteSeoAudit: {
 				description:
-					"Run a site-wide SEO audit across all SEO-enabled or routable collections and return overall health metrics plus lowest-scoring entries.",
+					"Run a site-wide SEO and AIO audit across all SEO-enabled or routable collections and return overall health metrics plus lowest-scoring entries.",
 				route: "api/audit",
 				input: runAuditInput,
 				destructive: false,
 			},
 			getSeoAuditReport: {
 				description:
-					"Retrieve the latest cached site-wide SEO audit summary and filtered list of audited entries.",
+					"Retrieve the latest cached site-wide SEO & AIO audit summary and filtered list of audited entries.",
 				route: "api/report",
 				input: getReportInput,
 				destructive: false,
@@ -760,6 +1109,20 @@ const plugin: SandboxedPlugin = {
 					"Generate recommended SEO title, meta description, and keyword suggestions from an entry's title and body content.",
 				route: "api/suggest",
 				input: suggestInput,
+				destructive: false,
+			},
+			analyzeContentAio: {
+				description:
+					"Analyze a single EmDash content entry for AI citation readiness (AIO score 0-100): opening summary, structured blocks, Q&A headings, quantitative data, source links, entity clarity, E-E-A-T, and schema readiness.",
+				route: "api/aio/analyze",
+				input: analyzeAioInput,
+				destructive: false,
+			},
+			getLlmsTxtPreview: {
+				description:
+					"Preview the generated llms.txt site directory and optionally export clean Markdown with YAML frontmatter for a specific content entry.",
+				route: "api/aio/llms-preview",
+				input: llmsPreviewInput,
 				destructive: false,
 			},
 		},

@@ -89,10 +89,25 @@ export interface SchemaSettings {
 	defaultRobots: string;
 }
 
+export interface AioSettings {
+	enableLlmsTxt: boolean;
+	enableMarkdownEndpoint: boolean;
+	llmsSiteSummary: string;
+	llmsMaxEntries: number;
+	enableSpeakable: boolean;
+	speakableSelectors: string;
+	nlwebUrl: string;
+	authorName: string;
+	authorUrl: string;
+	authorJobTitle: string;
+	authorSameAs: string[];
+}
+
 export interface EntrySeoMetaRecord {
 	collection: string;
 	entryId: string;
 	focusKeyword: string;
+	aboutTopic?: string;
 	schemaType: ContentSchemaType;
 	enableFaq: boolean;
 	updatedAt: string;
@@ -147,6 +162,15 @@ export interface SeoAnalysisResult {
 	passCount: number;
 }
 
+export interface AioAnalysisResult {
+	score: number;
+	grade: SeoGrade;
+	checks: SeoCheckResult[];
+	errorCount: number;
+	warningCount: number;
+	passCount: number;
+}
+
 export interface SeoSuggestion {
 	suggestedTitle: string;
 	suggestedDescription: string;
@@ -169,6 +193,10 @@ export interface StoredAuditRecord {
 	duplicateTitle: boolean;
 	issueTagsEn?: string[];
 	issueTagsJa?: string[];
+	aioScore?: number;
+	aioGrade?: SeoGrade;
+	aioIssueTagsEn?: string[];
+	aioIssueTagsJa?: string[];
 	focusKeyword: string;
 	updatedAt: string;
 }
@@ -177,6 +205,7 @@ export interface SiteAuditSummary {
 	totalEntries: number;
 	auditedAt: string;
 	averageScore: number;
+	averageAioScore?: number;
 	goodCount: number;
 	needsWorkCount: number;
 	poorCount: number;
@@ -222,4 +251,18 @@ export const DEFAULT_SCHEMA_SETTINGS: SchemaSettings = {
 	twitterCard: "summary_large_image",
 	twitterSite: "",
 	defaultRobots: "",
+};
+
+export const DEFAULT_AIO_SETTINGS: AioSettings = {
+	enableLlmsTxt: true,
+	enableMarkdownEndpoint: true,
+	llmsSiteSummary: "",
+	llmsMaxEntries: 50,
+	enableSpeakable: false,
+	speakableSelectors: "h1, article p:first-of-type",
+	nlwebUrl: "",
+	authorName: "",
+	authorUrl: "",
+	authorJobTitle: "",
+	authorSameAs: [],
 };

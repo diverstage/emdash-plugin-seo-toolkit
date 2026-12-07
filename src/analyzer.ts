@@ -1,5 +1,6 @@
 import type {
 	ContentMetrics,
+	ContentSchemaType,
 	ExtractedFaqItem,
 	SeoAnalysisResult,
 	SeoCheckResult,
@@ -25,19 +26,44 @@ export interface AnalyzableEntry {
 	};
 	titleField?: string | null;
 	focusKeyword?: string;
+	aboutTopic?: string;
+	publishedAt?: string | null;
+	updatedAt?: string | null;
+	authorName?: string | null;
+	schemaType?: ContentSchemaType;
 	siteName?: string;
 	siteTagline?: string;
 }
 
-interface ExtractedBody {
+export interface ExtractedBody {
 	plainText: string;
 	firstParagraph: string;
+	bodyParagraphs: string[];
 	headingCounts: { h1: number; h2: number; h3: number; h4: number };
+	headings: Array<{ level: number; text: string }>;
 	imageCount: number;
 	imagesMissingAlt: number;
 	internalLinkCount: number;
 	externalLinkCount: number;
+	listCount: number;
+	tableCount: number;
+	codeBlockCount: number;
+	blockquoteCount: number;
 	faqItems: ExtractedFaqItem[];
+}
+
+const JA_QA_HEADING_REGEX =
+	/(?:とは|の方法|の違い|とは何か|のやり方|の仕組み|のメリット|のデメリット)[。！]?$/;
+const EN_QA_HEADING_REGEX =
+	/^(?:what\s+(?:is|are)|how\s+(?:to|do|does)|why\s+(?:is|are|do|does)|when\s+to|which\s+is)\b/i;
+
+function isQuestionHeading(text: string): boolean {
+	return (
+		/[?？]$/.test(text) ||
+		/^Q[:.：\s]/i.test(text) ||
+		JA_QA_HEADING_REGEX.test(text) ||
+		EN_QA_HEADING_REGEX.test(text)
+	);
 }
 
 const CJK_REGEX = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/g;
@@ -82,10 +108,15 @@ function extractFromPortableText(blocks: Array<Record<string, unknown>>): Extrac
 	const paragraphs: string[] = [];
 	const bodyParagraphs: string[] = [];
 	const headingCounts = { h1: 0, h2: 0, h3: 0, h4: 0 };
+	const headings: Array<{ level: number; text: string }> = [];
 	let imageCount = 0;
 	let imagesMissingAlt = 0;
 	let internalLinkCount = 0;
 	let externalLinkCount = 0;
+	let listCount = 0;
+	let tableCount = 0;
+	let codeBlockCount = 0;
+	let blockquoteCount = 0;
 	const faqItems: ExtractedFaqItem[] = [];
 
 	let pendingQuestion: string | null = null;
@@ -101,14 +132,41 @@ function extractFromPortableText(blocks: Array<Record<string, unknown>>): Extrac
 			continue;
 		}
 
+		if (blockType === "table" || blockType.toLowerCase().includes("table")) {
+			tableCount += 1;
+			pendingQuestion = null;
+			continue;
+		}
+
+		if (blockType === "code" || blockType === "codeBlock") {
+			codeBlockCount += 1;
+			pendingQuestion = null;
+			continue;
+		}
+
 		if (blockType === "block") {
 			const text = extractTextFromPortableBlock(block).trim();
 			const style = typeof block.style === "string" ? block.style : "normal";
 
-			if (style === "h1") headingCounts.h1 += 1;
-			else if (style === "h2") headingCounts.h2 += 1;
-			else if (style === "h3") headingCounts.h3 += 1;
-			else if (style === "h4") headingCounts.h4 += 1;
+			if (style === "h1") {
+				headingCounts.h1 += 1;
+				if (text) headings.push({ level: 1, text });
+			} else if (style === "h2") {
+				headingCounts.h2 += 1;
+				if (text) headings.push({ level: 2, text });
+			} else if (style === "h3") {
+				headingCounts.h3 += 1;
+				if (text) headings.push({ level: 3, text });
+			} else if (style === "h4") {
+				headingCounts.h4 += 1;
+				if (text) headings.push({ level: 4, text });
+			} else if (style === "blockquote") {
+				blockquoteCount += 1;
+			}
+
+			if (typeof block.listItem === "string" && block.listItem.trim().length > 0) {
+				listCount += 1;
+			}
 
 			if (text) {
 				paragraphs.push(text);
@@ -117,7 +175,7 @@ function extractFromPortableText(blocks: Array<Record<string, unknown>>): Extrac
 				}
 
 				if (style === "h2" || style === "h3" || style === "h4") {
-					if (/[?？]$/.test(text) || /^Q[:.：\s]/i.test(text)) {
+					if (isQuestionHeading(text)) {
 						pendingQuestion = text.replace(/^Q[:.：\s]+/i, "").trim();
 					} else {
 						pendingQuestion = null;
@@ -165,21 +223,32 @@ function extractFromPortableText(blocks: Array<Record<string, unknown>>): Extrac
 	return {
 		plainText: paragraphs.join("\n\n"),
 		firstParagraph,
+		bodyParagraphs,
 		headingCounts,
+		headings,
 		imageCount,
 		imagesMissingAlt,
 		internalLinkCount,
 		externalLinkCount,
+		listCount,
+		tableCount,
+		codeBlockCount,
+		blockquoteCount,
 		faqItems,
 	};
 }
 
 function extractFromMarkdownOrText(raw: string): ExtractedBody {
 	const headingCounts = { h1: 0, h2: 0, h3: 0, h4: 0 };
+	const headings: Array<{ level: number; text: string }> = [];
 	let imageCount = 0;
 	let imagesMissingAlt = 0;
 	let internalLinkCount = 0;
 	let externalLinkCount = 0;
+	let listCount = 0;
+	let tableCount = 0;
+	let codeBlockCount = 0;
+	let blockquoteCount = 0;
 	const faqItems: ExtractedFaqItem[] = [];
 
 	const mdImageRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
@@ -217,10 +286,49 @@ function extractFromMarkdownOrText(raw: string): ExtractedBody {
 	const paragraphs: string[] = [];
 	const bodyParagraphs: string[] = [];
 	let pendingQuestion: string | null = null;
+	let inCodeBlock = false;
+	let inBlockquote = false;
 
 	for (const line of lines) {
 		const trimmed = line.trim();
-		if (!trimmed) continue;
+		if (!trimmed) {
+			inBlockquote = false;
+			continue;
+		}
+
+		if (/^(?:```|~~~)/.test(trimmed)) {
+			if (!inCodeBlock) {
+				codeBlockCount += 1;
+				inCodeBlock = true;
+			} else {
+				inCodeBlock = false;
+			}
+			inBlockquote = false;
+			pendingQuestion = null;
+			continue;
+		}
+
+		if (inCodeBlock) {
+			continue;
+		}
+
+		if (/^>\s?/.test(trimmed)) {
+			if (!inBlockquote) {
+				blockquoteCount += 1;
+				inBlockquote = true;
+			}
+		} else {
+			inBlockquote = false;
+		}
+
+		if (/^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(trimmed)) {
+			tableCount += 1;
+			continue;
+		}
+
+		if (/^(?:[-*+]|\d+[.)])\s+/.test(trimmed)) {
+			listCount += 1;
+		}
 
 		const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
 		if (hMatch) {
@@ -230,8 +338,9 @@ function extractFromMarkdownOrText(raw: string): ExtractedBody {
 			else if (level === 2) headingCounts.h2 += 1;
 			else if (level === 3) headingCounts.h3 += 1;
 			else if (level === 4) headingCounts.h4 += 1;
+			headings.push({ level, text: headingText });
 
-			if (level >= 2 && (/[?？]$/.test(headingText) || /^Q[:.：\s]/i.test(headingText))) {
+			if (level >= 2 && isQuestionHeading(headingText)) {
 				pendingQuestion = headingText.replace(/^Q[:.：\s]+/i, "").trim();
 			} else {
 				pendingQuestion = null;
@@ -270,11 +379,17 @@ function extractFromMarkdownOrText(raw: string): ExtractedBody {
 	return {
 		plainText: paragraphs.join("\n\n"),
 		firstParagraph,
+		bodyParagraphs,
 		headingCounts,
+		headings,
 		imageCount,
 		imagesMissingAlt,
 		internalLinkCount,
 		externalLinkCount,
+		listCount,
+		tableCount,
+		codeBlockCount,
+		blockquoteCount,
 		faqItems,
 	};
 }
@@ -332,11 +447,17 @@ export function extractBodyFromEntry(entry: AnalyzableEntry): ExtractedBody {
 	return {
 		plainText: "",
 		firstParagraph: "",
+		bodyParagraphs: [],
 		headingCounts: { h1: 0, h2: 0, h3: 0, h4: 0 },
+		headings: [],
 		imageCount: 0,
 		imagesMissingAlt: 0,
 		internalLinkCount: 0,
 		externalLinkCount: 0,
+		listCount: 0,
+		tableCount: 0,
+		codeBlockCount: 0,
+		blockquoteCount: 0,
 		faqItems: [],
 	};
 }

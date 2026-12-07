@@ -1,6 +1,7 @@
 import type { PageMetadataEvent } from "emdash/plugin";
 import { applyTitleTemplate } from "./analyzer.js";
 import type {
+	AioSettings,
 	ContentSchemaType,
 	ExtractedFaqItem,
 	SchemaSettings,
@@ -15,11 +16,22 @@ export interface StructuredDataInput {
 	entrySchemaType?: ContentSchemaType;
 	faqItems?: ExtractedFaqItem[];
 	wordCount?: number;
+	aioSettings?: AioSettings;
+	entryAboutTopic?: string;
+	focusKeyword?: string;
+	inLanguage?: string;
 }
 
-type MetadataContribution =
+export type MetadataContribution =
 	| { kind: "meta"; name: string; content: string; key?: string }
 	| { kind: "property"; property: string; content: string; key?: string }
+	| {
+			kind: "link";
+			rel: "canonical" | "alternate" | "author" | "license" | "nlweb" | "site.standard.document";
+			href: string;
+			hreflang?: string;
+			key?: string;
+	  }
 	| { kind: "jsonld"; id?: string; graph: Record<string, unknown> | Array<Record<string, unknown>> };
 
 function toAbsoluteUrl(urlOrPath: string, siteUrl: string): string {
@@ -109,9 +121,14 @@ export function buildPageMetadataContributions(
 		entrySchemaType,
 		faqItems,
 		wordCount,
+		aioSettings,
+		entryAboutTopic,
+		focusKeyword,
+		inLanguage,
 	} = input;
 	const resolvedSiteUrl = (schemaSettings.entityUrl || page.siteUrl || siteUrl || "").replace(/\/+$/, "");
 	const resolvedSiteName = schemaSettings.entityName || page.siteName || siteName || "";
+	const resolvedLanguage = (inLanguage || page.locale || "").trim();
 	const contributions: MetadataContribution[] = [];
 
 	// 0. Dynamic title template for og:title & twitter:title (applied on all pages including homepage)
@@ -164,6 +181,16 @@ export function buildPageMetadataContributions(
 		});
 	}
 
+	// 2.5. Optional NLWeb discovery link (absolute http/https URL only)
+	const nlwebUrl = aioSettings?.nlwebUrl?.trim() ?? "";
+	if (/^https?:\/\//i.test(nlwebUrl)) {
+		contributions.push({
+			kind: "link",
+			rel: "nlweb",
+			href: nlwebUrl,
+		});
+	}
+
 	// Collect all Schema.org entities into a single unified @graph using id: "primary"
 	// so EmDash core deduplicates its default primary JSON-LD (no duplicate <script> tags).
 	const graphNodes: Array<Record<string, unknown>> = [];
@@ -193,6 +220,9 @@ export function buildPageMetadataContributions(
 			name: resolvedSiteName,
 			url: resolvedSiteUrl,
 		};
+		if (resolvedLanguage) {
+			websiteNode.inLanguage = resolvedLanguage;
+		}
 		if (schemaSettings.enableOrganizationSchema) {
 			websiteNode.publisher = { "@id": `${resolvedSiteUrl}/#identity` };
 		}
@@ -238,7 +268,17 @@ export function buildPageMetadataContributions(
 				"@id": `${pageUrl}#content`,
 				headline,
 				url: pageUrl,
+				mainEntityOfPage: {
+					"@type": "WebPage",
+					"@id": pageUrl,
+				},
 			};
+			if (resolvedLanguage) {
+				articleNode.inLanguage = resolvedLanguage;
+			}
+			if (resolvedSiteUrl) {
+				articleNode.isPartOf = { "@id": `${resolvedSiteUrl}/#website` };
+			}
 			if (page.description) articleNode.description = page.description;
 			if (page.image && resolvedSiteUrl) {
 				articleNode.image = toAbsoluteUrl(page.image, resolvedSiteUrl);
@@ -249,11 +289,49 @@ export function buildPageMetadataContributions(
 			if (page.articleMeta?.modifiedTime) {
 				articleNode.dateModified = page.articleMeta.modifiedTime;
 			}
-			if (page.articleMeta?.author) {
-				articleNode.author = {
+			const resolvedAuthorName =
+				page.articleMeta?.author?.trim() || aioSettings?.authorName?.trim() || "";
+			if (resolvedAuthorName) {
+				const authorNode: Record<string, unknown> = {
 					"@type": "Person",
-					name: page.articleMeta.author,
+					name: resolvedAuthorName,
 				};
+				const authorUrl = aioSettings?.authorUrl?.trim() ?? "";
+				if (authorUrl) {
+					authorNode.url = resolvedSiteUrl
+						? toAbsoluteUrl(authorUrl, resolvedSiteUrl)
+						: authorUrl;
+				}
+				const authorJobTitle = aioSettings?.authorJobTitle?.trim() ?? "";
+				if (authorJobTitle) {
+					authorNode.jobTitle = authorJobTitle;
+				}
+				const authorSameAs = (aioSettings?.authorSameAs ?? [])
+					.map((u) => u.trim())
+					.filter(Boolean);
+				if (authorSameAs.length > 0) {
+					authorNode.sameAs = authorSameAs;
+				}
+				articleNode.author = authorNode;
+			}
+			const resolvedAbout = (entryAboutTopic || focusKeyword || "").trim();
+			if (resolvedAbout) {
+				articleNode.about = {
+					"@type": "Thing",
+					name: resolvedAbout,
+				};
+			}
+			if (aioSettings?.enableSpeakable) {
+				const selectors = aioSettings.speakableSelectors
+					.split(",")
+					.map((s) => s.trim())
+					.filter(Boolean);
+				if (selectors.length > 0) {
+					articleNode.speakable = {
+						"@type": "SpeakableSpecification",
+						cssSelector: selectors,
+					};
+				}
 			}
 			if (resolvedSiteName && resolvedSiteUrl) {
 				articleNode.publisher = schemaSettings.enableOrganizationSchema
