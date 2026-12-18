@@ -254,8 +254,8 @@ export const DEFAULT_SCHEMA_SETTINGS: SchemaSettings = {
 };
 
 export const DEFAULT_AIO_SETTINGS: AioSettings = {
-	enableLlmsTxt: true,
-	enableMarkdownEndpoint: true,
+	enableLlmsTxt: false,
+	enableMarkdownEndpoint: false,
 	llmsSiteSummary: "",
 	llmsMaxEntries: 50,
 	enableSpeakable: false,

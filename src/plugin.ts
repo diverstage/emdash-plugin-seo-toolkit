@@ -869,14 +869,20 @@ const plugin: SandboxedPlugin = {
 				if (!aioSettings.enableLlmsTxt) {
 					return pluginResponse({
 						status: 404,
-						headers: { "Content-Type": "text/plain; charset=utf-8" },
+						headers: {
+							"Content-Type": "text/plain; charset=utf-8",
+							"X-Content-Type-Options": "nosniff",
+						},
 						body: { kind: "text", value: "llms.txt is disabled.\n" },
 					});
 				}
 				const content = await buildSiteLlmsTxt(ctx);
 				return pluginResponse({
 					status: 200,
-					headers: { "Content-Type": "text/plain; charset=utf-8" },
+					headers: {
+						"Content-Type": "text/plain; charset=utf-8",
+						"X-Content-Type-Options": "nosniff",
+					},
 					body: { kind: "text", value: content },
 				});
 			},
@@ -889,31 +895,56 @@ const plugin: SandboxedPlugin = {
 			response: "raw",
 			cacheControl: "public, max-age=300, stale-while-revalidate=600",
 			handler: async (routeCtx, ctx) => {
-				const aioSettings = await getAioSettings(ctx);
-				if (!aioSettings.enableMarkdownEndpoint || !ctx.content) {
-					return pluginResponse({
+				const notFound = (message = "Entry not found.\n") =>
+					pluginResponse({
 						status: 404,
-						headers: { "Content-Type": "text/plain; charset=utf-8" },
-						body: { kind: "text", value: "Markdown endpoint is disabled.\n" },
+						headers: {
+							"Content-Type": "text/plain; charset=utf-8",
+							"X-Content-Type-Options": "nosniff",
+						},
+						body: { kind: "text", value: message },
 					});
+
+				const [aioSettings, seoSettings] = await Promise.all([
+					getAioSettings(ctx),
+					getSeoSettings(ctx),
+				]);
+				if (!aioSettings.enableMarkdownEndpoint || !ctx.content || !ctx.schema) {
+					return notFound("Markdown endpoint is disabled.\n");
 				}
 
 				const collection = readQueryParam(routeCtx.input, routeCtx.request.url, "collection");
 				const id = readQueryParam(routeCtx.input, routeCtx.request.url, "id");
 				const slug = readQueryParam(routeCtx.input, routeCtx.request.url, "slug");
 
-				if (!collection || (!id && !slug)) {
-					return pluginResponse({
-						status: 404,
-						headers: { "Content-Type": "text/plain; charset=utf-8" },
-						body: { kind: "text", value: "Specify collection and slug (or id).\n" },
-					});
+				if (
+					!collection ||
+					collection.length > 128 ||
+					!/^[a-zA-Z0-9_-]+$/.test(collection) ||
+					(!id && !slug) ||
+					id.length > 128 ||
+					slug.length > 256
+				) {
+					return notFound("Specify collection and slug (or id).\n");
+				}
+
+				// Allow only non-hidden, SEO-enabled (or explicitly targeted) collections
+				const allCollections = await ctx.schema.listCollections();
+				const explicitTargets = seoSettings.targetCollections;
+				const colSchema = allCollections.find((c) => {
+					if (c.slug !== collection) return false;
+					if (c.hidden) return false;
+					if (explicitTargets.length > 0) return explicitTargets.includes(c.slug);
+					return c.hasSeo;
+				});
+				if (!colSchema) {
+					return notFound();
 				}
 
 				let entry = id ? await ctx.content.get(collection, id) : null;
 				if (!entry && slug) {
 					let cursor: string | undefined;
-					for (let pageIdx = 0; pageIdx < 10; pageIdx += 1) {
+					for (let pageIdx = 0; pageIdx < 3; pageIdx += 1) {
 						const page = await ctx.content.list(collection, { limit: 100, cursor });
 						const found = page.items.find((item) => item.slug === slug);
 						if (found) {
@@ -928,16 +959,11 @@ const plugin: SandboxedPlugin = {
 				const isNoIndex = entry?.seo?.noIndex === true;
 
 				if (!entry || entry.status !== "published" || isNoIndex) {
-					return pluginResponse({
-						status: 404,
-						headers: { "Content-Type": "text/plain; charset=utf-8" },
-						body: { kind: "text", value: "Entry not found.\n" },
-					});
+					return notFound();
 				}
 
-				const [schemaSettings, schema, meta] = await Promise.all([
+				const [schemaSettings, meta] = await Promise.all([
 					getSchemaSettings(ctx),
-					ctx.schema ? ctx.schema.getCollection(collection) : Promise.resolve(null),
 					getEntrySeoMeta(ctx, collection, entry.id),
 				]);
 				const siteUrl = (schemaSettings.entityUrl || ctx.url("/") || "").replace(/\/+$/, "");
@@ -950,7 +976,7 @@ const plugin: SandboxedPlugin = {
 						locale: entry.locale,
 						data: entry.data,
 						seo: entry.seo,
-						titleField: schema?.titleField ?? null,
+						titleField: colSchema.titleField ?? null,
 						focusKeyword: meta?.focusKeyword ?? "",
 						aboutTopic: meta?.aboutTopic ?? "",
 						publishedAt: entry.publishedAt ?? null,
@@ -962,7 +988,10 @@ const plugin: SandboxedPlugin = {
 
 				return pluginResponse({
 					status: 200,
-					headers: { "Content-Type": "text/markdown; charset=utf-8" },
+					headers: {
+						"Content-Type": "text/markdown; charset=utf-8",
+						"X-Content-Type-Options": "nosniff",
+					},
 					body: { kind: "text", value: md },
 				});
 			},

@@ -905,6 +905,16 @@ describe("SEO Toolkit sandbox integration", () => {
 				{ slug: "body", label: "Body", type: "text" },
 			],
 		});
+		await runtimeHost.fixtures.collection({
+			slug: "internal_notes",
+			label: "Internal Notes",
+			hasSeo: false,
+			routable: false,
+			fields: [
+				{ slug: "title", label: "Title", type: "string", required: true },
+				{ slug: "body", label: "Body", type: "text" },
+			],
+		});
 		const published = await runtimeHost.fixtures.content("posts", {
 			slug: "aio-ready-post",
 			status: "published",
@@ -916,7 +926,7 @@ describe("SEO Toolkit sandbox integration", () => {
 					"- Bullet one\n- Bullet two",
 			},
 		});
-		await runtimeHost.fixtures.content("posts", {
+		const draftEntry = await runtimeHost.fixtures.content("posts", {
 			slug: "secret-draft",
 			status: "draft",
 			data: {
@@ -924,6 +934,27 @@ describe("SEO Toolkit sandbox integration", () => {
 				body: "Should not appear in llms.txt.",
 			},
 		});
+		const internalNote = await runtimeHost.fixtures.content("internal_notes", {
+			slug: "private-memo",
+			status: "published",
+			data: {
+				title: "Internal Only Memo",
+				body: "Should never be exposed via public markdown route.",
+			},
+		});
+
+		// 0. Public llms & markdown routes are disabled (opt-in) by default
+		const defaultLlmsRes = (await runtimeHost.transport.invokeRoute("llms", undefined, {
+			method: "GET",
+		})) as { status?: number };
+		expect(defaultLlmsRes.status).toBe(404);
+
+		const defaultMdRes = (await runtimeHost.transport.invokeRoute(
+			"markdown",
+			{ collection: "posts", id: published.id },
+			{ method: "GET" },
+		)) as { status?: number };
+		expect(defaultMdRes.status).toBe(404);
 
 		// 1. Navigate to AIO admin page
 		const aioPage = (await runtimeHost.transport.invokeRoute(
@@ -1010,5 +1041,30 @@ describe("SEO Toolkit sandbox integration", () => {
 		expect(llmsPreview.llmsTxt).not.toContain("Unpublished Draft Entry");
 		expect(llmsPreview.markdown).toContain('title: "EmDash AIO Optimization Guide"');
 		expect(llmsPreview.markdown).toContain("## What is EmDash AIO?");
+
+		// 6. Public markdown route serves published SEO-enabled entry and blocks drafts & non-SEO collections
+		const allowedMdRes = (await runtimeHost.transport.invokeRoute(
+			"markdown",
+			{ collection: "posts", id: published.id },
+			{ method: "GET" },
+		)) as { status?: number; body?: { kind?: string; value?: string } | string };
+		expect(allowedMdRes.status).toBe(200);
+		const allowedMdText =
+			typeof allowedMdRes.body === "string" ? allowedMdRes.body : (allowedMdRes.body?.value ?? "");
+		expect(allowedMdText).toContain("EmDash AIO Optimization Guide");
+
+		const draftMdRes = (await runtimeHost.transport.invokeRoute(
+			"markdown",
+			{ collection: "posts", id: draftEntry.id },
+			{ method: "GET" },
+		)) as { status?: number };
+		expect(draftMdRes.status).toBe(404);
+
+		const internalMdRes = (await runtimeHost.transport.invokeRoute(
+			"markdown",
+			{ collection: "internal_notes", id: internalNote.id },
+			{ method: "GET" },
+		)) as { status?: number };
+		expect(internalMdRes.status).toBe(404);
 	});
 });
